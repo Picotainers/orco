@@ -1,0 +1,44 @@
+name: Build and Publish orco
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+jobs:
+  build-publish:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build smoke-test image
+        run: docker build -t picotainers-local/orco:smoke .
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          docker run --rm picotainers-local/orco:smoke -c "import networkx as nx; from orcomics.ORC import orc_omics; G=nx.path_graph(4); nx.set_node_attributes(G, 1.0, name='weight'); result=orc_omics(G); print('ORCO_OK', len(result), round(result[(0, 1)], 6))" > smoke.txt 2>&1
+          cat smoke.txt
+          grep -Eiq 'ORCO_OK 3' smoke.txt
+
+      - name: Login to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}
+
+      - name: Build and push
+        id: docker_build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: picotainers/orco:latest
+
+      - name: Image digest
+        run: echo ${{ steps.docker_build.outputs.digest }}
